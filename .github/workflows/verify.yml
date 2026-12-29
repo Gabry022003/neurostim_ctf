@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 1 * *"  # monthly, 1st day at 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-protocol:
+    name: Build & Protocol Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Static syntax check (Python)
+        run: python3 -m py_compile challenge/server/*.py scripts/*.py solution/solve.py tests/verify.py
+
+      - name: Compile C client with strict warnings
+        run: gcc -O2 -Wall -Wextra -Werror -s -o /tmp/neurostim_cli_ci challenge/client/neurostim_cli.c
+
+      - name: Run protocol, handout & blind exploit audit
+        env:
+          EXTRA_CLI: /tmp/neurostim_cli_ci
+        run: python3 tests/verify.py
+
+  docker-release:
+    name: Hardened Docker Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate docker-compose configuration
+        env:
+          FLAG: "DMI{ci_compose_check}"
+        run: docker compose -f deploy/docker-compose.yml config -q
+
+      - name: Build and start hardened container
+        run: |
+          docker build -f deploy/Dockerfile -t neurostim-blackbox:ci .
+          docker run -d --name ns3_ci \
+            -p 127.0.0.1:1338:1338 \
+            -e FLAG="DMI{ci_docker_pass}" \
+            -e ATTEST_SECRET="7391048251946201837461920483716254901" \
+            -e MAX_CONNS="128" \
+            -e MAX_PER_IP="4" \
+            -e CONN_TIMEOUT="3" \
+            -e SESSION_TTL="5" \
+            -e MAX_OVERRIDE="3" \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt no-new-privileges:true \
+            --pids-limit 512 \
+            --memory 256m \
+            --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+            neurostim-blackbox:ci
+
+      - name: Audit live Docker service
+        env:
+          SKIP_SERVER: "1"
+          TARGET_HOST: "127.0.0.1"
+          TARGET_PORT: "1338"
+          FLAG: "DMI{ci_docker_pass}"
+          ATTEST_SECRET: "7391048251946201837461920483716254901"
+          TEST_LIMITS: "1"
+        run: python3 tests/verify.py
+
+      - name: Verify clean container logs
+        run: |
+          LOGS="$(docker logs ns3_ci 2>&1)"
+          if echo "$LOGS" | grep -q "Traceback"; then
+            echo "$LOGS"
+            echo "Unexpected traceback in container logs" >&2
+            exit 1
+          fi
+
+      - name: Teardown container
+        if: always()
+        run: |
+          docker logs ns3_ci 2>/dev/null || true
+          docker rm -f ns3_ci 2>/dev/null || true

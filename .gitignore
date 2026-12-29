@@ -1,0 +1,26 @@
+# Secrets & local environment
+.env
+
+# Loose rebuilt binary (already packaged inside neurostim_blackbox.zip)
+challenge/handout/neurostim_cli
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# LaTeX auxiliary files
+*.aux
+*.log
+*.out
+*.toc
+*.listing
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

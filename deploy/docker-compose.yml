@@ -1,0 +1,26 @@
+services:
+  neurostim-blackbox:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: dmi-neurostim-blackbox
+    container_name: dmi-neurostim-blackbox
+    environment:
+      FLAG: "${FLAG:?set FLAG in the environment or .env}"
+      ATTEST_SECRET: "${ATTEST_SECRET:-}"
+      MAX_CONNS: "${MAX_CONNS:-128}"
+      MAX_PER_IP: "${MAX_PER_IP:-6}"
+      CONN_TIMEOUT: "${CONN_TIMEOUT:-30}"
+      SESSION_TTL: "${SESSION_TTL:-90}"
+      MAX_OPS: "${MAX_OPS:-64}"
+      MAX_OVERRIDE: "${MAX_OVERRIDE:-3}"
+    ports:
+      - "${PORT:-1338}:1338"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 256m

@@ -1,0 +1,5 @@
+# The image only needs challenge/server
+*
+!challenge/server
+**/__pycache__
+**/*.py[cod]
